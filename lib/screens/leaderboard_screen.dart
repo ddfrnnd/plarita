@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:plarita/core/theme/plarita_theme.dart';
+import 'package:plarita/services/plarita_repository.dart';
 
 enum _LeaderboardPeriod {
   thisWeek('This Week'),
@@ -114,8 +115,49 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     ),
   };
 
+  final PlaritaRepository _repository = PlaritaRepository();
+  final Map<_LeaderboardPeriod, _PeriodLeaderboardData> _livePeriodData = {};
   _LeaderboardPeriod _period = _LeaderboardPeriod.thisWeek;
   final GlobalKey _currentUserCardKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRemoteLeaderboards();
+  }
+
+  Future<void> _loadRemoteLeaderboards() async {
+    if (!_repository.isReady) return;
+    const periodKeys = {
+      _LeaderboardPeriod.thisWeek: 'this_week',
+      _LeaderboardPeriod.thisMonth: 'this_month',
+      _LeaderboardPeriod.allTime: 'all_time',
+    };
+
+    for (final entry in periodKeys.entries) {
+      try {
+        final rows = await _repository.fetchLeaderboard(period: entry.value);
+        if (!mounted || rows.length < 3) continue;
+        setState(() {
+          _livePeriodData[entry.key] = _PeriodLeaderboardData(
+            totalRunners: rows.first.totalRunners,
+            runners: rows
+                .map(
+                  (r) => _RunnerRankEntry(
+                    rank: r.rank,
+                    name: r.isCurrentUser ? 'You' : r.displayName,
+                    distanceKm: r.distanceKm,
+                    isCurrentUser: r.isCurrentUser,
+                  ),
+                )
+                .toList(),
+          );
+        });
+      } catch (_) {
+        // Keep fallback leaderboard data when offline.
+      }
+    }
+  }
 
   void _scrollToCurrentUser() {
     HapticFeedback.selectionClick();
@@ -132,7 +174,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final data = _periodData[_period]!;
+    final data = _livePeriodData[_period] ?? _periodData[_period]!;
     final rank1 = data.runners[0];
     final rank2 = data.runners[1];
     final rank3 = data.runners[2];

@@ -38,6 +38,8 @@ class RunSession {
     required this.routePoints,
     this.activityType = 'Running',
     this.isIndoor = false,
+    this.steps = 0,
+    this.photoUrl,
   });
 
   final String id;
@@ -50,6 +52,8 @@ class RunSession {
   final List<RoutePoint> routePoints;
   final String activityType;
   final bool isIndoor;
+  final int steps;
+  final String? photoUrl;
 
   RunSession copyWith({
     String? id,
@@ -62,6 +66,8 @@ class RunSession {
     List<RoutePoint>? routePoints,
     String? activityType,
     bool? isIndoor,
+    int? steps,
+    String? photoUrl,
   }) {
     return RunSession(
       id: id ?? this.id,
@@ -74,6 +80,8 @@ class RunSession {
       routePoints: routePoints ?? this.routePoints,
       activityType: activityType ?? this.activityType,
       isIndoor: isIndoor ?? this.isIndoor,
+      steps: steps ?? this.steps,
+      photoUrl: photoUrl ?? this.photoUrl,
     );
   }
 
@@ -88,7 +96,50 @@ class RunSession {
         'routePoints': routePoints.map((p) => p.toJson()).toList(),
         'activityType': activityType,
         'isIndoor': isIndoor,
+        'steps': steps,
+        'photoUrl': photoUrl,
       };
+
+  Map<String, dynamic> toSupabaseMap(String userId) => {
+        'id': id,
+        'user_id': userId,
+        'title': title,
+        'activity_type': activityType,
+        'is_indoor': isIndoor,
+        'started_at': dateISO,
+        'distance_km': distanceKm,
+        'duration_sec': durationSec,
+        'calories': calories,
+        'elevation_gain_m': elevationGainM,
+        'steps': steps,
+        'route_points': routePoints.map((p) => p.toJson()).toList(),
+        'photo_url': photoUrl,
+      };
+
+  factory RunSession.fromSupabaseMap(Map<String, dynamic> map) {
+    final title = (map['title'] as String?) ?? 'Running Session';
+    final activityType =
+        (map['activity_type'] as String?) ?? _inferLegacyActivityType(title);
+    final isIndoor = (map['is_indoor'] as bool?) ??
+        activityType.toLowerCase() == 'treadmill';
+
+    return RunSession(
+      id: map['id'] as String,
+      title: title,
+      dateISO: (map['started_at'] as String?) ?? DateTime.now().toIso8601String(),
+      distanceKm: (map['distance_km'] as num?)?.toDouble() ?? 0.0,
+      durationSec: (map['duration_sec'] as num?)?.toInt() ?? 0,
+      calories: (map['calories'] as num?)?.toInt() ?? 0,
+      elevationGainM: (map['elevation_gain_m'] as num?)?.toInt() ?? 0,
+      steps: (map['steps'] as num?)?.toInt() ?? 0,
+      photoUrl: map['photo_url'] as String?,
+      routePoints: (map['route_points'] as List<dynamic>? ?? [])
+          .map((e) => RoutePoint.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      activityType: activityType,
+      isIndoor: isIndoor,
+    );
+  }
 
   factory RunSession.fromJson(Map<String, dynamic> json) {
     final title = json['title'] as String;
@@ -106,6 +157,8 @@ class RunSession {
       durationSec: (json['durationSec'] as num).toInt(),
       calories: (json['calories'] as num).toInt(),
       elevationGainM: (json['elevationGainM'] as num).toInt(),
+      steps: (json['steps'] as num?)?.toInt() ?? 0,
+      photoUrl: json['photoUrl'] as String?,
       routePoints: (json['routePoints'] as List<dynamic>? ?? [])
           .map((e) => RoutePoint.fromJson(e as Map<String, dynamic>))
           .toList(),

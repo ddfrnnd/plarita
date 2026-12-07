@@ -2,14 +2,32 @@ import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 
 import 'package:plarita/core/theme/plarita_theme.dart';
+import 'package:plarita/screens/auth_screen.dart';
 import 'package:plarita/screens/rewards_screen.dart';
+import 'package:plarita/services/auth_service.dart';
 import 'package:plarita/state/run_store.dart';
 import 'package:plarita/utils/run_formatters.dart';
 
 class ProfileScreen extends StatelessWidget {
-  const ProfileScreen({super.key, required this.store});
+  const ProfileScreen({
+    super.key,
+    required this.store,
+    this.authService,
+  });
 
   final RunStore store;
+  final PlaritaAuthService? authService;
+
+  String _formatCoins(int value) {
+    final s = value.toString();
+    final buf = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      final posFromEnd = s.length - i;
+      if (i > 0 && posFromEnd % 3 == 0) buf.write(',');
+      buf.write(s[i]);
+    }
+    return buf.toString();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -108,10 +126,18 @@ class ProfileScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
 
+            // Account & Cloud Sync Card
+            _AccountSyncCard(
+              store: store,
+              authService: authService ?? PlaritaAuthService(),
+            ),
+            const SizedBox(height: 16),
+
             // Rewards & PlaCoins Quick Entry
             Semantics(
               button: true,
-              label: 'Rewards and PlaCoins, 10,000 PlaCoins, redeem vouchers',
+              label:
+                  'Rewards and PlaCoins, ${_formatCoins(store.placoins)} PlaCoins, redeem vouchers',
               child: Material(
                 color: Colors.transparent,
                 borderRadius: BorderRadius.circular(20),
@@ -124,26 +150,31 @@ class ProfileScreen extends StatelessWidget {
                     onTap: () {
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) => const RewardsScreen(),
+                          builder: (_) => RewardsScreen(
+                            initialCoins: store.placoins,
+                            store: store,
+                          ),
                         ),
                       );
                     },
-                    child: const Padding(
-                      padding:
-                          EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 16,
+                      ),
                       child: Row(
                         children: [
-                          Icon(
+                          const Icon(
                             FluentIcons.coin_multiple_24_filled,
                             color: PlaritaDS.coinBright,
                             size: 26,
                           ),
-                          SizedBox(width: 12),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
+                                const Text(
                                   'Rewards & PlaCoins',
                                   style: TextStyle(
                                     color: PlaritaDS.textOnDark,
@@ -151,10 +182,10 @@ class ProfileScreen extends StatelessWidget {
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                                SizedBox(height: 2),
+                                const SizedBox(height: 2),
                                 Text(
-                                  '10,000 PlaCoins • Redeem vouchers',
-                                  style: TextStyle(
+                                  '${_formatCoins(store.placoins)} PlaCoins • Redeem vouchers',
+                                  style: const TextStyle(
                                     color: PlaritaDS.textOnDarkMuted,
                                     fontSize: 12,
                                   ),
@@ -162,7 +193,7 @@ class ProfileScreen extends StatelessWidget {
                               ],
                             ),
                           ),
-                          Icon(
+                          const Icon(
                             FluentIcons.chevron_right_24_regular,
                             color: PlaritaDS.textOnDark,
                             size: 20,
@@ -332,6 +363,126 @@ class ProfileScreen extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _AccountSyncCard extends StatelessWidget {
+  const _AccountSyncCard({
+    required this.store,
+    required this.authService,
+  });
+
+  final RunStore store;
+  final PlaritaAuthService authService;
+
+  @override
+  Widget build(BuildContext context) {
+    final signedIn = store.isSignedIn;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: PlaritaDS.bgSurface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: PlaritaDS.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                signedIn
+                    ? FluentIcons.cloud_checkmark_24_regular
+                    : FluentIcons.cloud_off_24_regular,
+                size: 20,
+                color: signedIn ? PlaritaDS.successText : PlaritaDS.accentText,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  signedIn ? 'Cloud Sync Active' : 'Sync with Supabase',
+                  style: const TextStyle(
+                    color: PlaritaDS.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (store.isSyncing)
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            signedIn
+                ? 'Signed in as ${store.userEmail ?? store.runnerName}'
+                : 'Sign in with Google or Email to back up runs, routes, and PlaCoins.',
+            style: const TextStyle(
+              color: PlaritaDS.textSecondary,
+              fontSize: 12.5,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (signedIn)
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: store.isSyncing ? null : store.syncWithCloud,
+                    icon: const Icon(
+                      FluentIcons.arrow_sync_20_regular,
+                      size: 16,
+                    ),
+                    label: const Text('Sync Now'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      await authService.signOut();
+                      await store.handleAuthChanged();
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: PlaritaDS.dangerText,
+                      side: const BorderSide(color: PlaritaDS.borderDefault),
+                    ),
+                    icon: const Icon(
+                      FluentIcons.sign_out_20_regular,
+                      size: 16,
+                    ),
+                    label: const Text('Sign Out'),
+                  ),
+                ),
+              ],
+            )
+          else
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AuthScreen(
+                        authService: authService,
+                        showCloseButton: true,
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(FluentIcons.person_add_20_regular, size: 18),
+                label: const Text('Sign In / Create Account'),
+              ),
+            ),
+        ],
       ),
     );
   }

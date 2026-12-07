@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'package:plarita/core/theme/plarita_theme.dart';
 import 'package:plarita/screens/rewards_screen.dart';
+import 'package:plarita/services/plarita_repository.dart';
 
 enum _ChallengeTab { discover, active, history }
 
@@ -53,9 +54,11 @@ class _ChallengesScreenState extends State<ChallengesScreen> {
   _ChallengeTab _activeTab = _ChallengeTab.discover;
   String _selectedFilter = 'All';
 
+  final PlaritaRepository _repository = PlaritaRepository();
   final Set<String> _joinedIds = {'c-1'};
+  late List<_ChallengeData> _challenges;
 
-  static const List<_ChallengeData> _challenges = [
+  static const List<_ChallengeData> _defaultChallenges = [
     _ChallengeData(
       id: 'c-1',
       category: 'On-Route',
@@ -102,6 +105,68 @@ class _ChallengesScreenState extends State<ChallengesScreen> {
       isCompleted: true,
     ),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _challenges = List.of(_defaultChallenges);
+    _loadRemoteChallenges();
+  }
+
+  Future<void> _loadRemoteChallenges() async {
+    if (!_repository.isReady) return;
+    try {
+      final remote = await _repository.fetchChallenges();
+      if (!mounted || remote.isEmpty) return;
+
+      String formatPoints(int coins) {
+        final s = coins.toString();
+        final buf = StringBuffer();
+        for (var i = 0; i < s.length; i++) {
+          final posFromEnd = s.length - i;
+          if (i > 0 && posFromEnd % 3 == 0) buf.write(',');
+          buf.write(s[i]);
+        }
+        return '+ $buf';
+      }
+
+      final mapped = remote.map((c) {
+        final remainingDays = c.endsAt.difference(DateTime.now()).inDays;
+        final daysLabel = remainingDays <= 0
+            ? 'Ends today'
+            : '$remainingDays ${remainingDays == 1 ? 'day' : 'days'} left';
+        final gradient = switch (c.category) {
+          'Walking' => [PlaritaDS.successSolid, PlaritaDS.accentDeep],
+          'Virtual' => [PlaritaDS.accentText, PlaritaDS.accentDeep],
+          _ => [PlaritaDS.accentDeep, PlaritaDS.accentNight],
+        };
+        return _ChallengeData(
+          id: c.id,
+          category: c.category,
+          featuredBadge: c.featuredBadge,
+          title: c.title,
+          subtitle: c.subtitle,
+          points: formatPoints(c.rewardCoins),
+          daysLeft: daysLabel,
+          distanceAway: c.locationLabel != null ? '· ${c.locationLabel}' : null,
+          imageAsset: c.slug == 'kota-lama-heritage-5k'
+              ? 'assets/images/KotaLama.jpg'
+              : null,
+          gradientColors: gradient,
+          isCompleted: c.isCompleted,
+        );
+      }).toList();
+
+      setState(() {
+        _challenges = mapped;
+        _joinedIds
+          ..clear()
+          ..addAll(remote.where((c) => c.isJoined).map((c) => c.id));
+      });
+    } catch (_) {
+      // Keep default challenges when offline or backend unreachable.
+    }
+  }
 
   List<_ChallengeData> get _filteredChallenges {
     Iterable<_ChallengeData> base = _challenges;
@@ -275,6 +340,9 @@ class _ChallengesScreenState extends State<ChallengesScreen> {
     final alreadyJoined = _joinedIds.contains(item.id);
     if (!alreadyJoined) {
       setState(() => _joinedIds.add(item.id));
+      if (_repository.isReady) {
+        _repository.joinChallenge(item.id).catchError((_) {});
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: _brandBlue,

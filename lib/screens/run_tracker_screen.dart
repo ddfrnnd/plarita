@@ -14,6 +14,7 @@ import 'package:plarita/core/theme/plarita_theme.dart';
 import 'package:plarita/models/run_session.dart';
 import 'package:plarita/state/run_store.dart';
 import 'package:plarita/utils/run_formatters.dart';
+import 'package:plarita/utils/uuid_v4.dart';
 import 'package:plarita/widgets/micro_interactions.dart';
 import 'package:plarita/widgets/run/expanded_metrics_view.dart';
 import 'package:plarita/widgets/run/pre_run_sheets.dart';
@@ -395,7 +396,7 @@ class _RunTrackerScreenState extends State<RunTrackerScreen>
 
     await widget.store.addRun(
       RunSession(
-        id: 'run-${DateTime.now().millisecondsSinceEpoch}',
+        id: generateUuidV4(),
         title: '${_activity.label} • ${getDefaultRouteTitle()}',
         dateISO: DateTime.now().toIso8601String(),
         distanceKm: finalDist,
@@ -405,6 +406,7 @@ class _RunTrackerScreenState extends State<RunTrackerScreen>
         routePoints: List.of(_routePoints),
         activityType: _activity.label,
         isIndoor: _activity.isIndoor,
+        steps: _steps,
       ),
     );
 

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:plarita/core/theme/plarita_theme.dart';
+import 'package:plarita/services/plarita_repository.dart';
+import 'package:plarita/state/run_store.dart';
 
 class _RewardItem {
   const _RewardItem({
@@ -37,9 +39,14 @@ class _CoinHistoryItem {
 /// Rewards overview screen matching Figma node 13815:8047
 /// ("Profile / Rewards — Overview").
 class RewardsScreen extends StatefulWidget {
-  const RewardsScreen({super.key, this.initialCoins = 10000});
+  const RewardsScreen({
+    super.key,
+    this.initialCoins = 10000,
+    this.store,
+  });
 
   final int initialCoins;
+  final RunStore? store;
 
   @override
   State<RewardsScreen> createState() => _RewardsScreenState();
@@ -60,7 +67,10 @@ class _RewardsScreenState extends State<RewardsScreen> {
     'Fashion',
   ];
 
-  static const List<_RewardItem> _rewards = [
+  final PlaritaRepository _repository = PlaritaRepository();
+  late List<_RewardItem> _rewards;
+
+  static const List<_RewardItem> _defaultRewards = [
     _RewardItem(
       id: 'rw-1',
       category: 'Food & Beverage',
@@ -135,7 +145,58 @@ class _RewardsScreenState extends State<RewardsScreen> {
   @override
   void initState() {
     super.initState();
-    _coins = widget.initialCoins;
+    _coins = widget.store?.placoins ?? widget.initialCoins;
+    _rewards = List.of(_defaultRewards);
+    _loadRemoteRewards();
+  }
+
+  Future<void> _loadRemoteRewards() async {
+    if (!_repository.isReady) return;
+    try {
+      final profile = await _repository.fetchProfile();
+      final remoteRewards = await _repository.fetchRewards();
+      final remoteHistory = await _repository.fetchCoinHistory();
+      if (!mounted) return;
+
+      setState(() {
+        if (profile != null) {
+          _coins = profile.placoins;
+          widget.store?.updatePlacoinsLocal(profile.placoins);
+        }
+        if (remoteRewards.isNotEmpty) {
+          _rewards = remoteRewards
+              .map(
+                (r) => _RewardItem(
+                  id: r.id,
+                  category: r.category,
+                  title: r.title,
+                  costCoins: r.costCoins,
+                  imageAsset: r.merchant.toLowerCase().contains('kopi')
+                      ? 'assets/images/reward_kopi_kenangan.png'
+                      : 'assets/images/reward_mie_gacoan.png',
+                  merchant: r.merchant,
+                ),
+              )
+              .toList();
+        }
+        if (remoteHistory.isNotEmpty) {
+          _history
+            ..clear()
+            ..addAll(
+              remoteHistory.map(
+                (tx) => _CoinHistoryItem(
+                  title: tx.title,
+                  dateLabel:
+                      '${tx.createdAt.day}/${tx.createdAt.month}/${tx.createdAt.year}',
+                  delta: tx.delta,
+                ),
+              ),
+            );
+        }
+      });
+    } catch (_) {
+      // Keep local sample rewards/history when offline.
+    }
   }
 
   List<_RewardItem> get _filteredRewards {
@@ -253,26 +314,70 @@ class _RewardsScreenState extends State<RewardsScreen> {
                   height: 50,
                   child: FilledButton(
                     onPressed: canAfford
-                        ? () {
+                        ? () async {
                             HapticFeedback.mediumImpact();
-                            setState(() {
-                              _coins -= item.costCoins;
-                              _redeemedVouchers.insert(0, item);
-                              _history.insert(
-                                0,
-                                _CoinHistoryItem(
-                                  title: 'Redeemed: ${item.title}',
-                                  dateLabel: 'Just now',
-                                  delta: -item.costCoins,
-                                ),
-                              );
-                            });
-                            Navigator.of(ctx).pop();
+                            String message =
+                                'Voucher "${item.title}" redeemed!';
+                            if (_repository.isReady) {
+                              try {
+                                final result =
+                                    await _repository.redeemReward(item.id);
+                                if (!mounted) return;
+                                setState(() {
+                                  _coins = result.remainingCoins;
+                                  _redeemedVouchers.insert(0, item);
+                                  _history.insert(
+                                    0,
+                                    _CoinHistoryItem(
+                                      title: 'Redeemed: ${item.title}',
+                                      dateLabel: 'Just now',
+                                      delta: -item.costCoins,
+                                    ),
+                                  );
+                                });
+                                widget.store?.updatePlacoinsLocal(
+                                  result.remainingCoins,
+                                );
+                                message =
+                                    'Redeemed! Code: ${result.voucherCode}';
+                              } catch (e) {
+                                if (!mounted) return;
+                                if (ctx.mounted) Navigator.of(ctx).pop();
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    backgroundColor: PlaritaDS.dangerSolid,
+                                    content: Text(
+                                      'Could not redeem reward: $e',
+                                      style:
+                                          const TextStyle(color: Colors.white),
+                                    ),
+                                  ),
+                                );
+                                return;
+                              }
+                            } else {
+                              setState(() {
+                                _coins -= item.costCoins;
+                                _redeemedVouchers.insert(0, item);
+                                _history.insert(
+                                  0,
+                                  _CoinHistoryItem(
+                                    title: 'Redeemed: ${item.title}',
+                                    dateLabel: 'Just now',
+                                    delta: -item.costCoins,
+                                  ),
+                                );
+                              });
+                              widget.store?.updatePlacoinsLocal(_coins);
+                            }
+
+                            if (!mounted) return;
+                            if (ctx.mounted) Navigator.of(ctx).pop();
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 backgroundColor: _brandBlue,
                                 content: Text(
-                                  'Voucher "${item.title}" redeemed!',
+                                  message,
                                   style: const TextStyle(color: Colors.white),
                                 ),
                               ),

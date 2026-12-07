@@ -1,18 +1,24 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:plarita/core/supabase/supabase_bootstrap.dart';
 import 'package:plarita/core/theme/plarita_theme.dart';
+import 'package:plarita/screens/auth_screen.dart';
 import 'package:plarita/screens/challenges_screen.dart';
 import 'package:plarita/screens/history_screen.dart';
 import 'package:plarita/screens/home_screen.dart';
 import 'package:plarita/screens/profile_screen.dart';
 import 'package:plarita/screens/run_tracker_screen.dart';
+import 'package:plarita/services/auth_service.dart';
 import 'package:plarita/state/run_store.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SupabaseBootstrap.initialize();
   runApp(const PlaritaApp());
 }
 
@@ -25,37 +31,56 @@ class PlaritaApp extends StatefulWidget {
 
 class _PlaritaAppState extends State<PlaritaApp> {
   final RunStore _store = RunStore();
+  final PlaritaAuthService _authService = PlaritaAuthService();
+  StreamSubscription<AuthState>? _authSub;
 
   @override
   void initState() {
     super.initState();
     _store.load();
+    _authSub = _authService.onAuthStateChange.listen((_) {
+      _store.handleAuthChanged();
+      if (mounted) setState(() {});
+    });
   }
 
   @override
   void dispose() {
+    _authSub?.cancel();
     _store.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final requiresSignIn =
+        SupabaseBootstrap.isReady && _authService.currentUser == null;
+
     return MaterialApp(
       title: 'Plarita',
       debugShowCheckedModeBanner: false,
       theme: PlaritaTheme.lightTheme,
-      home: AnimatedBuilder(
-        animation: _store,
-        builder: (context, _) => _MainShell(store: _store),
-      ),
+      home: requiresSignIn
+          ? AuthScreen(authService: _authService)
+          : AnimatedBuilder(
+              animation: _store,
+              builder: (context, _) => _MainShell(
+                store: _store,
+                authService: _authService,
+              ),
+            ),
     );
   }
 }
 
 class _MainShell extends StatefulWidget {
-  const _MainShell({required this.store});
+  const _MainShell({
+    required this.store,
+    required this.authService,
+  });
 
   final RunStore store;
+  final PlaritaAuthService authService;
 
   @override
   State<_MainShell> createState() => _MainShellState();
@@ -99,7 +124,10 @@ class _MainShellState extends State<_MainShell> {
         store: widget.store,
         onStartRunTap: () => _selectTab(_runTabIndex),
       ),
-      ProfileScreen(store: widget.store),
+      ProfileScreen(
+        store: widget.store,
+        authService: widget.authService,
+      ),
     ];
 
     final showNavbar = _selectedIndex != _runTabIndex;
